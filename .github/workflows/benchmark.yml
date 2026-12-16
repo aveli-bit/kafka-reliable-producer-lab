@@ -1,0 +1,40 @@
+name: Kafka benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Start Kafka
+        run: |
+          docker compose up -d --wait
+      - name: Build
+        run: mvn -B package
+      - name: Key partition demonstration
+        run: java -jar target/orders-producer-1.0.0.jar verify 20000 orders-verify | tee verify.txt
+      - name: Benchmark configurations
+        run: |
+          for profile in reliable throughput balanced; do
+            echo "COMMAND java -jar target/orders-producer-1.0.0.jar $profile 30000 orders-$profile"
+            java -jar target/orders-producer-1.0.0.jar "$profile" 30000 "orders-$profile" | tee "$profile.txt"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kafka-benchmark-results
+          path: "*.txt"
+      - name: Stop Kafka
+        if: always()
+        run: docker compose down -v
+
